@@ -4,8 +4,19 @@ import { Otp } from "@/models/Otp";
 import { sendMail } from "@/lib/mail";
 import { NextRequest, NextResponse } from "next/server";
 import * as React from "react";
+import crypto from "crypto";
+import { loginRateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
+  const ip = req.ip || req.headers.get("x-forwarded-for") || "127.0.0.1";
+  try {
+    const { success } = await loginRateLimit.limit(`send-otp:${ip}`);
+    if (!success) {
+      return NextResponse.json({ message: "Too many OTP requests. Please try again later." }, { status: 429 });
+    }
+  } catch (err) {
+    console.error("Rate limiter failed, continuing:", err);
+  }
   await connectToDatabase();
   try {
     const { email, name } = await req.json();
@@ -19,7 +30,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate a 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     
     // DEV MODE: Log the OTP to the console so you can test locally even if emails fail
     if (process.env.NODE_ENV === "development") {

@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/lib/connectDB";
 import { Category } from "@/models/Category";
 import { Product } from "@/models/Product";
 import { NextRequest, NextResponse } from "next/server";
+import { escapeRegExp } from "@/lib/utils";
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,8 +18,8 @@ export async function GET(request: NextRequest) {
     const minPrice = searchParams.get("minPrice");
     const maxPrice = searchParams.get("maxPrice");
     const search = searchParams.get("search");
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "12");
+    const page = Math.max(parseInt(searchParams.get("page") || "1") || 1, 1);
+    const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "12") || 12, 1), 100);
 
     // Build filter query
     const filter: any = { inStock: true };
@@ -54,8 +55,8 @@ export async function GET(request: NextRequest) {
     // Search filter
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegExp(search), $options: "i" } },
+        { description: { $regex: escapeRegExp(search), $options: "i" } },
       ];
     }
 

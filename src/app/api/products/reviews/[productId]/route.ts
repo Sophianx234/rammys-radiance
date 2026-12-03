@@ -28,7 +28,7 @@ export async function GET(
     // Fetch all reviews for this product, populate user info if needed
     const reviews = await Review.find({ product: productId })
       .sort({ createdAt: -1 }) // newest first
-      .populate("user"); // optional: populate user's name/email
+      .populate("user", "name profile");
 
     return NextResponse.json(reviews, { status: 200 });
   } catch (err) {

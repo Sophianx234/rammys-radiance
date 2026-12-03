@@ -193,6 +193,11 @@ export async function middleware(req: NextRequest) {
     const isAdminApi = pathname.startsWith("/api/admin");
 
     if (isAdminApi) {
+      if (!isAuthenticated || !["admin", "manager", "dispatch"].includes(normalizedRole)) {
+        logRequest(req, "BLOCKED (Admin API access required)", "🔴", normalizedRole);
+        return NextResponse.json({ error: "Forbidden. Admin access required." }, { status: isAuthenticated ? 403 : 401 });
+      }
+
       if (method === "DELETE" && normalizedRole !== "admin") {
         logRequest(req, "BLOCKED (Admin access required)", "🔴", normalizedRole);
         return NextResponse.json({ error: "Forbidden. Admin access required to delete." }, { status: 403 });

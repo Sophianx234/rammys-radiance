@@ -1,11 +1,15 @@
 export const dynamic = "force-dynamic";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Order } from "@/models/Order";
 import { Product } from "@/models/Product";
 import { User } from "@/models/User";
 import { connectToDatabase } from "@/lib/connectDB";
+import { requireAuth } from "@/lib/jwtConfig";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["admin", "manager", "dispatch"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 

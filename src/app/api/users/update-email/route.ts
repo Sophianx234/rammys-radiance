@@ -1,16 +1,27 @@
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
-import { NextResponse } from "next/server";
-
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/jwtConfig";
 import { updateEmailSchema } from "@/lib/validations";
 
-export async function PATCH(req: Request) {
+export async function PATCH(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.error) return auth.error;
+
     await connectToDatabase();
 
     const form = await req.formData();
     const rawData = Object.fromEntries(form.entries());
-    const validatedData = updateEmailSchema.safeParse(rawData);
+
+    if (rawData.userId && rawData.userId !== auth.user.userId) {
+      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+    }
+
+    const validatedData = updateEmailSchema.safeParse({
+      ...rawData,
+      userId: auth.user.userId,
+    });
     
     if (!validatedData.success) {
       return NextResponse.json(
@@ -18,21 +29,8 @@ export async function PATCH(req: Request) {
         { status: 400 }
       );
     }
-    const { userId, email } = validatedData.data;
-
-    if (!userId) {
-      return NextResponse.json(
-        { message: "User ID is required" },
-        { status: 400 }
-      );
-    }
-
-    if (!email) {
-      return NextResponse.json(
-        { message: "Email is required" },
-        { status: 400 }
-      );
-    }
+    const { email } = validatedData.data;
+    const userId = auth.user.userId;
 
     // Fetch user
     const user = await User.findById(userId);
@@ -47,8 +45,11 @@ export async function PATCH(req: Request) {
     user.email = email;
     await user.save();
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     return NextResponse.json(
-        { message: "Email updated successfully", user },
+        { message: "Email updated successfully", user: safeUser },
         { status: 200 }
     );
 

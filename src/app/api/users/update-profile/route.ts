@@ -1,19 +1,26 @@
 import { uploadBufferToCloudinary } from "@/lib/cloudinary";
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
-import { NextResponse } from "next/server";
-import { encryptPassword } from "@/lib/bcrypt";
-
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/jwtConfig";
 import { updateProfileSchema } from "@/lib/validations";
 
-export async function PATCH(req: Request) {
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
+
+export async function PATCH(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.error) return auth.error;
+
     await connectToDatabase();
 
     const form = await req.formData();
     const rawData = Object.fromEntries(form.entries());
-    const validatedData = updateProfileSchema.safeParse(rawData);
-    
+    const validatedData = updateProfileSchema.safeParse({
+      ...rawData,
+      userId: auth.user.userId,
+    });
+
     if (!validatedData.success) {
       return NextResponse.json(
         { message: validatedData.error.errors[0].message },
@@ -21,15 +28,13 @@ export async function PATCH(req: Request) {
       );
     }
 
-    const { userId, name, email, phone, password } = validatedData.data;
-    const file = form.get("profile") as File | null;
-
-    if (!userId) {
-      return NextResponse.json(
-        { message: "User ID is required" },
-        { status: 400 }
-      );
+    if (rawData.userId && rawData.userId !== auth.user.userId) {
+      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
+
+    const { name, email, phone } = validatedData.data;
+    const userId = auth.user.userId;
+    const file = form.get("profile") as File | null;
 
     const user = await User.findById(userId);
 
@@ -40,17 +45,19 @@ export async function PATCH(req: Request) {
       );
     }
 
-    // Update text fields
+    // Update text fields (password changes must go through /api/users/update-password)
     if (name) user.name = name;
     if (email) user.email = email;
-    if (phone !== null) user.phone = phone; // Allow clearing phone if needed, but usually just updates
-
-    if (password) {
-      user.password = await encryptPassword(password);
-    }
+    if (phone !== null && phone !== undefined) user.phone = phone;
 
     // Handle optional image update
-    if (file) {
+    if (file && file.size > 0) {
+      if (!file.type.startsWith("image/")) {
+        return NextResponse.json({ message: "Only image files are allowed" }, { status: 400 });
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        return NextResponse.json({ message: "Image size must be 5MB or less" }, { status: 400 });
+      }
       const buffer = Buffer.from(await file.arrayBuffer());
       const result = await uploadBufferToCloudinary(buffer, userId, "profiles");
       user.profile = result.secure_url;
@@ -58,8 +65,11 @@ export async function PATCH(req: Request) {
 
     await user.save();
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     return NextResponse.json(
-      { message: "User updated", user },
+      { message: "User updated", user: safeUser },
       { status: 200 }
     );
 

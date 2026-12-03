@@ -1,14 +1,17 @@
 export const dynamic = "force-dynamic";
 // app/api/orders/[id]/route.ts
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Order } from "@/models/Order";
 import { Product } from "@/models/Product";
 import { connectToDatabase } from "@/lib/connectDB";
+import { requireAuth } from "@/lib/jwtConfig";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ orderId: string }> }
-) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
+
+
   try {
     await connectToDatabase();
 
@@ -22,6 +25,14 @@ export async function GET(
       return NextResponse.json(
         { success: false, error: "Order not found" },
         { status: 404 }
+      );
+    }
+
+    const isStaff = ["admin", "manager", "dispatch"].includes(auth.user.normalizedRole);
+    if (!isStaff && order.user?.toString() !== auth.user.userId) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden" },
+        { status: 403 }
       );
     }
 

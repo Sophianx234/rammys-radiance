@@ -2,7 +2,6 @@ import { NextResponse, NextRequest } from "next/server";
 import crypto from "crypto";
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
-import { signToken } from "@/lib/jwtConfig";
 import { sendMail } from "@/lib/mail";
 import { resetPasswordEmail } from "@/lib/email-templates";
 import { forgotPasswordSchema } from "@/lib/validations";
@@ -30,13 +29,13 @@ export async function POST(req: NextRequest) {
     const user = await User.findOne({ email });
     if (!user) {
       return NextResponse.json(
-        { message: "No account found with this email." },
-        { status: 404 }
+        { message: "If an account exists with this email, a password reset link has been sent." },
+        { status: 200 }
       );
     }
 
-    // Generate Reset Token (JWT + hash storage)
-    const resetToken = await signToken(user);
+    // Generate Reset Token (random 256-bit token + SHA-256 hash storage)
+    const resetToken = crypto.randomBytes(32).toString("hex");
 
     const hashedToken = crypto.createHash("sha256").update(resetToken).digest("hex");
 

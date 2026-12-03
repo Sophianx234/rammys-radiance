@@ -4,7 +4,6 @@ export function setAuthCookie(token: string, message = "Login successful") {
   const response = NextResponse.json(
     {
       message,
-      token,
     },
     { status: 200 }
   );
@@ -14,6 +13,7 @@ export function setAuthCookie(token: string, message = "Login successful") {
     httpOnly: true,
     path: "/",
     sameSite: "strict",
+    maxAge: 60 * 60 * 24 * 30, // 30 days
   });
 
   return response;

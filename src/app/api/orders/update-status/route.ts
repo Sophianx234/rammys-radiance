@@ -1,8 +1,13 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/connectDB";
 import { Order } from "@/models/Order";
+import { requireAuth } from "@/lib/jwtConfig";
+import { orderStatusSchema } from "@/lib/validations";
 
-export async function PUT(req: Request) {
+export async function PUT(req: NextRequest) {
+  const auth = await requireAuth(req, ["admin", "manager", "dispatch"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 
@@ -13,6 +18,14 @@ export async function PUT(req: Request) {
         { success: false, message: "Missing reference or status" },
         { status: 400 }
       );
+
+    const validatedStatus = orderStatusSchema.safeParse({ status });
+    if (!validatedStatus.success) {
+      return NextResponse.json(
+        { success: false, message: "Invalid order status" },
+        { status: 400 }
+      );
+    }
 
     const updated = await Order.findOneAndUpdate(
       { paymentReference: reference },

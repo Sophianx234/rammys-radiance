@@ -1,5 +1,5 @@
 export const dynamic = "force-dynamic";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Order } from "@/models/Order";
 import { User } from "@/models/User";
 import { connectToDatabase } from "@/lib/connectDB";
@@ -9,8 +9,10 @@ import * as React from "react";
 import { render } from "@react-email/render";
 import OrderConfirmationEmail from "@/components/mail/order-confirmation";
 import { sendMail } from "@/lib/mail";
+import { getTokenFromRequest, requireAuth } from "@/lib/jwtConfig";
+import { escapeRegExp } from "@/lib/utils";
 
-export async function POST(req: Request) { 
+export async function POST(req: NextRequest) {
   try {
     await connectToDatabase();
     const data = await req.json();
@@ -19,8 +21,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "Payment reference is required." }, { status: 400 });
     }
 
+    // Prevent payment reference replay
+    const existingOrder = await Order.findOne({ paymentReference: data.reference });
+    if (existingOrder) {
+      return NextResponse.json({ success: false, error: "Order already processed for this payment reference." }, { status: 409 });
+    }
+
+    if (!Array.isArray(data.cart) || data.cart.length === 0) {
+      return NextResponse.json({ success: false, error: "Cart cannot be empty." }, { status: 400 });
+    }
+
     // 1. Verify Payment with Paystack
-    const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || process.env.NEXT_PUBLIC_PAYSTACK_LIVE_KEY;
+    const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY;
+    if (!paystackSecretKey) {
+      return NextResponse.json({ success: false, error: "Payment configuration error." }, { status: 500 });
+    }
     const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${data.reference}`, {
       headers: { Authorization: `Bearer ${paystackSecretKey}` },
     });
@@ -38,6 +53,13 @@ export async function POST(req: Request) {
 
     // Validate stock and calculate total BEFORE creating the order
     for (const item of data.cart) {
+      if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+        return NextResponse.json(
+          { success: false, error: "Invalid item quantity." },
+          { status: 400 }
+        );
+      }
+
       const product = await Product.findById(item._id);
 
       if (!product) {
@@ -79,15 +101,23 @@ export async function POST(req: Request) {
 
     // 4. Deduct stock
     for (const item of data.cart) {
-      await Product.findByIdAndUpdate(item._id, {
-        $inc: { stock: -item.quantity },
-        $set: { inStock: item.stock - item.quantity > 0 }
-      });
+      const updatedProd = await Product.findByIdAndUpdate(
+        item._id,
+        { $inc: { stock: -item.quantity } },
+        { new: true }
+      );
+      if (updatedProd && updatedProd.stock <= 0) {
+        await Product.findByIdAndUpdate(item._id, { $set: { inStock: false } });
+      }
     }
+
+    // Derive authenticated user from JWT cookie (never trust client-supplied userId)
+    const decodedToken = await getTokenFromRequest(req);
+    const authenticatedUserId = decodedToken?.userId || undefined;
 
     // 5. Create the order after successful stock deduction
     const newOrder = await Order.create({
-      user: data.userId || undefined,
+      user: authenticatedUserId,
       customer: {
         name: data.formData.fullName,
         email: data.formData.email.toLowerCase(),
@@ -111,8 +141,8 @@ export async function POST(req: Request) {
     });
 
     // Clear cart and update user profile info
-    if (data.userId) {
-      await User.findByIdAndUpdate(data.userId, { 
+    if (authenticatedUserId) {
+      await User.findByIdAndUpdate(authenticatedUserId, { 
         cart: [],
         phone: data.formData.phone,
         name: data.formData.fullName,
@@ -159,7 +189,10 @@ export async function POST(req: Request) {
 
 
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["admin", "manager", "dispatch"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 
@@ -173,11 +206,12 @@ export async function GET(req: Request) {
 
     // Search by order ID, phone, reference
     if (search) {
+      const safeSearch = escapeRegExp(search);
       query.$or = [
-        { paymentReference: { $regex: search, $options: "i" } },
-        { "customer.phone": { $regex: search, $options: "i" } },
-        { "customer.name": { $regex: search, $options: "i" } },
-        { "customer.email": { $regex: search, $options: "i" } },
+        { paymentReference: { $regex: safeSearch, $options: "i" } },
+        { "customer.phone": { $regex: safeSearch, $options: "i" } },
+        { "customer.name": { $regex: safeSearch, $options: "i" } },
+        { "customer.email": { $regex: safeSearch, $options: "i" } },
       ];
     }
 

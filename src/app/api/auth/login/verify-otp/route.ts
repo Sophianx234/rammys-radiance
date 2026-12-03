@@ -5,8 +5,18 @@ import { Otp } from "@/models/Otp";
 import { signToken } from "@/lib/jwtConfig";
 import { setAuthCookie } from "@/lib/setAuthCookie";
 import { ActivityLog } from "@/models/ActivityLog";
+import { loginRateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
+  const ip = req.ip || req.headers.get("x-forwarded-for") || "127.0.0.1";
+  try {
+    const { success } = await loginRateLimit.limit(`verify-otp:${ip}`);
+    if (!success) {
+      return NextResponse.json({ message: "Too many verification attempts. Please try again later." }, { status: 429 });
+    }
+  } catch (err) {
+    console.error("Rate limiter failed, continuing:", err);
+  }
   try {
     await connectToDatabase();
     const { email, otp } = await req.json();

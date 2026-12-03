@@ -3,7 +3,7 @@ import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
 import { Order } from "@/models/Order";
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "./auth";
+import { requireAdmin, requireDispatchOrHigher } from "./auth";
 import { logActivity } from "@/lib/logger";
 
 export async function updateCustomerRoleAction(userId: string, newRole: string) {
@@ -54,6 +54,7 @@ export async function toggleSuspendCustomerAction(userId: string, currentSuspend
 
 export async function fetchCustomerOrdersAction(userId: string) {
   try {
+    await requireDispatchOrHigher();
     await connectToDatabase();
     const orders = await Order.find({ user: userId }).sort({ createdAt: -1 }).lean();
     return {

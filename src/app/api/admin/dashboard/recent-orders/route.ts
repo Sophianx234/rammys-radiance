@@ -1,10 +1,16 @@
 export const dynamic = "force-dynamic";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/connectDB";
 import { Order } from "@/models/Order";
 import { User } from "@/models/User";
+import { requireAuth } from "@/lib/jwtConfig";
+import { escapeRegExp } from "@/lib/utils";
+import mongoose from "mongoose";
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, ["admin", "manager", "dispatch"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 
@@ -22,10 +28,16 @@ export async function GET(req: Request) {
 
     // Search by name, email, ID
     if (search) {
-      query.$or = [
-        { _id: { $regex: search, $options: "i" } },
-        { "customer.email": { $regex: search, $options: "i" } },
+      const safeSearch = escapeRegExp(search);
+      const orConditions: any[] = [
+        { "customer.email": { $regex: safeSearch, $options: "i" } },
+        { "customer.name": { $regex: safeSearch, $options: "i" } },
+        { paymentReference: { $regex: safeSearch, $options: "i" } },
       ];
+      if (mongoose.Types.ObjectId.isValid(search)) {
+        orConditions.push({ _id: search });
+      }
+      query.$or = orConditions;
     }
 
     // Get orders + populate user

@@ -14,14 +14,14 @@ export async function GET(req: NextRequest) {
   Product.init();
 
   const token = req.cookies.get('token')?.value;
-  console.log(token)
+
 
   if (!token) return NextResponse.json({ user: null });
 
   try {
     
     const decoded = jwt.verify(token, process.env.JWT_SECRET!);
-    const user = await User.findById((decoded as DecodedToken).userId).populate("cart.product") // ← this is what you need
+    const user = await User.findById((decoded as DecodedToken).userId).select("-password -resetPasswordToken").populate("cart.product")
       .lean();
     
     return NextResponse.json({ user });

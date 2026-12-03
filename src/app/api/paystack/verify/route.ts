@@ -9,10 +9,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Reference is required" }, { status: 400 })
     }
 
-    const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY
+    const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY;
+    if (!paystackSecretKey) {
+      return NextResponse.json({ error: "Paystack secret key not configured" }, { status: 500 });
+    }
 
    const response = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
-      headers: { Authorization: `Bearer ${process.env.NEXT_PUBLIC_PAYSTACK_LIVE_KEY}` },
+      headers: { Authorization: `Bearer ${paystackSecretKey}` },
     });
 
     const data = await response.json();

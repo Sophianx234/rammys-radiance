@@ -70,7 +70,7 @@ const orderSchema = new Schema<IOrder>(
       default: "pending",
     },
 
-    paymentReference: { type: String, required: true },
+    paymentReference: { type: String, required: true, unique: true },
 
     // Customer info matching your formData
     customer: {

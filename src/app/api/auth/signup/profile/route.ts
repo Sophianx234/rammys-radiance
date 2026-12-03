@@ -21,6 +21,13 @@ export const PATCH = async (req: NextRequest) => {
       return NextResponse.json({ msg: "No image provided" }, { status: 400 });
     }
 
+    if (!image.type.startsWith("image/")) {
+      return NextResponse.json({ msg: "Only image files are allowed" }, { status: 400 });
+    }
+    if (image.size > 5 * 1024 * 1024) {
+      return NextResponse.json({ msg: "Image size must be 5MB or less" }, { status: 400 });
+    }
+
     const buffer = Buffer.from(await image.arrayBuffer());
 
     const result = await uploadBufferToCloudinary(buffer, token.userId, "users");
@@ -29,7 +36,7 @@ export const PATCH = async (req: NextRequest) => {
       token.userId,
       { profile: result.secure_url },
       { new: true }
-    );
+    ).select("-password -resetPasswordToken");
 
     return NextResponse.json({ msg: "Profile updated", user: updatedUser }, { status: 200 });
   } catch (error) {

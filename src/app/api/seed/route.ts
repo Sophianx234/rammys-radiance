@@ -1,8 +1,9 @@
 export const dynamic = "force-dynamic";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/connectDB";
 import { Product } from "@/models/Product";
 import { Category } from "@/models/Category";
+import { requireAuth } from "@/lib/jwtConfig";
 
 const productsToSeed = [
   {
@@ -122,7 +123,12 @@ const productsToSeed = [
   }
 ];
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  const auth = await requireAuth(req, ["admin"]);
+  if (auth.error) return auth.error;
   try {
     await connectToDatabase();
     console.log("Connected to DB, starting seed...");

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 
 export async function getUserRole() {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const token = cookieStore.get("token")?.value;
   if (!token) return "guest";
   try {
@@ -17,7 +17,7 @@ export async function getUserRole() {
 }
 
 export async function getUserId() {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const token = cookieStore.get("token")?.value;
   if (!token) return null;
   try {

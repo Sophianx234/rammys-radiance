@@ -13,12 +13,14 @@ export async function POST(req: NextRequest) {
 
     const { email, name, phone, password, orderId } = data;
 
-    if (!email || !password) {
-      return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
+    if (!email || !password || typeof password !== "string" || password.length < 6) {
+      return NextResponse.json({ error: "Valid email and password (min 6 characters) are required" }, { status: 400 });
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
+
     // Check if user already exists
-    let user = await User.findOne({ email });
+    let user = await User.findOne({ email: normalizedEmail });
     
     if (user) {
       return NextResponse.json({ error: "An account with this email already exists" }, { status: 400 });
@@ -30,14 +32,17 @@ export async function POST(req: NextRequest) {
     // Create user
     user = await User.create({
       name: name || "Customer",
-      email: email,
+      email: normalizedEmail,
       phone: phone || undefined,
       password: hashedPassword,
     });
 
-    // Update the order to link to the new user
+    // Update the order to link to the new user only if it belongs to this email and is unlinked
     if (orderId) {
-      await Order.findByIdAndUpdate(orderId, { user: user._id });
+      await Order.findOneAndUpdate(
+        { _id: orderId, "customer.email": normalizedEmail, user: { $exists: false } },
+        { user: user._id }
+      );
     }
 
     // Log them in

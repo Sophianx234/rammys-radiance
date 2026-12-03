@@ -4,7 +4,7 @@ export async function POST(request: NextRequest) {
   try {
     const { email, amount, reference } = await request.json();
 
-    const paystackSecretKey = process.env.NEXT_PUBLIC_PAYSTACK_LIVE_KEY;
+    const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY;
 
     if (!paystackSecretKey) {
       return NextResponse.json({ error: "Paystack secret key not configured" }, { status: 500 });

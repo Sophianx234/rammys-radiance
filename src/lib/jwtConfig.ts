@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { IUser } from "@/models/User";
 export type userType = {
@@ -45,5 +45,29 @@ export async function getTokenFromRequest(req: NextRequest): Promise<DecodedToke
     console.error("Invalid token:", error);
     return null;
   }
+}
+
+export function normalizeRole(role?: string): string {
+  if (!role) return "guest";
+  if (role === "dispatcher") return "dispatch";
+  if (role === "customer") return "user";
+  return role;
+}
+
+export async function requireAuth(
+  req: NextRequest,
+  allowedRoles?: string[]
+): Promise<{ user: DecodedToken & { normalizedRole: string }; error?: never } | { user?: never; error: NextResponse }> {
+  const decoded = await getTokenFromRequest(req);
+  if (!decoded || !decoded.userId) {
+    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  }
+
+  const normalizedRole = normalizeRole(decoded.role as string);
+  if (allowedRoles && !allowedRoles.includes(normalizedRole)) {
+    return { error: NextResponse.json({ error: "Forbidden: Insufficient permissions." }, { status: 403 }) };
+  }
+
+  return { user: { ...decoded, normalizedRole } };
 }
 

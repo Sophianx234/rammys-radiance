@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
 import { signToken } from "@/lib/jwtConfig";
@@ -78,7 +79,7 @@ export async function POST(req: NextRequest) {
     // --- Admin 2FA Flow ---
     if (user.role === "admin") {
       // 1. Generate OTP
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = crypto.randomInt(100000, 1000000).toString();
       
       if (process.env.NODE_ENV === "development") {
         console.log(`[DEV MODE] Admin Login OTP for ${user.email}: ${otp}`);
