@@ -11,6 +11,7 @@ import OrderConfirmationEmail from "@/components/mail/order-confirmation";
 import { sendMail } from "@/lib/mail";
 import { getTokenFromRequest, requireAuth } from "@/lib/jwtConfig";
 import { escapeRegExp } from "@/lib/utils";
+import { calculateDeliveryFee } from "@/lib/deliveryPricing";
 
 export async function POST(req: NextRequest) {
   try {
@@ -88,7 +89,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const deliveryFee = orderItems.length > 0 ? 50 : 0;
+    const { fee: deliveryFee, zoneLabel } = calculateDeliveryFee({
+      region: data.formData?.region,
+      deliveryZone: data.formData?.deliveryZone,
+      city: data.formData?.city,
+      address: data.formData?.address,
+      hasItems: orderItems.length > 0,
+    });
     calculatedTotal += deliveryFee;
 
     // 3. Verify that the paid amount matches the calculated total
@@ -128,9 +135,11 @@ export async function POST(req: NextRequest) {
         address: data.formData.address,
         city: data.formData.city,
         region: data.formData.region,
+        zone: zoneLabel || data.formData.deliveryZone || undefined,
         lat: data.formData.lat,
         lng: data.formData.lng,
       },
+      deliveryFee,
 
       items: orderItems,
 

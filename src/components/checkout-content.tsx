@@ -10,6 +10,12 @@ import type { IOrder } from "@/models/Order";
 import Image from "next/image";
 import DeliveryMap from "@/components/delivery-map";
 import { usePaystackPayment } from "react-paystack";
+import {
+  calculateDeliveryFee,
+  DELIVERY_RULES,
+  getZonesForRegion,
+  matchZoneFromText,
+} from "@/lib/deliveryPricing";
 
 export default function CheckoutPage() {
   const { cart, cartTotal, clearCart, user } = useDashStore();
@@ -22,6 +28,7 @@ export default function CheckoutPage() {
     address: "",
     city: "",
     region: "",
+    deliveryZone: "",
     lat: undefined as number | undefined,
     lng: undefined as number | undefined,
   });
@@ -96,10 +103,20 @@ export default function CheckoutPage() {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement> | { target: { name: string; value: string } } | React.ChangeEvent<HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    setFormData((prev) => {
+      if (name === "region") {
+        const autoZone = matchZoneFromText(value, `${prev.city} ${prev.address}`);
+        return {
+          ...prev,
+          region: value,
+          deliveryZone: autoZone,
+        };
+      }
+      return {
+        ...prev,
+        [name]: value,
+      };
+    });
     setError("");
   };
 
@@ -117,29 +134,45 @@ export default function CheckoutPage() {
         if (found) matchedRegion = found;
       }
 
+      const nextAddress = address || prev.address;
+      const nextCity = city || prev.city;
+      const autoZone = matchZoneFromText(matchedRegion, `${nextCity} ${nextAddress}`) || (matchedRegion === prev.region ? prev.deliveryZone : "");
+
       return {
         ...prev,
-        address: address || prev.address,
-        city: city || prev.city,
+        address: nextAddress,
+        city: nextCity,
         region: matchedRegion,
+        deliveryZone: autoZone,
         lat,
         lng,
       };
     });
   };
 
+  const availableZones = getZonesForRegion(formData.region);
+
   const handledeliverySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (formData.fullName && formData.email && formData.phone && formData.address && formData.city && formData.region) {
+    const zoneRequired = availableZones.length > 0 && !formData.deliveryZone;
+    if (formData.fullName && formData.email && formData.phone && formData.address && formData.city && formData.region && !zoneRequired) {
       setCurrentStep("payment");
       setError("");
+    } else if (zoneRequired) {
+      setError("Please select your delivery area / zone");
     } else {
       setError("Please fill in all required fields");
     }
   };
 
   const subtotal = cartTotal();
-  const delivery = cart.length > 0 ? 50 : 0;
+  const { fee: delivery, zoneLabel } = calculateDeliveryFee({
+    region: formData.region,
+    deliveryZone: formData.deliveryZone,
+    city: formData.city,
+    address: formData.address,
+    hasItems: cart.length > 0,
+  });
   const finalTotal = subtotal + delivery;
 
   // Paystack Configuration using react-paystack
@@ -329,6 +362,43 @@ export default function CheckoutPage() {
                     </div>
                   </div>
 
+                  {availableZones.length > 0 ? (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-text-muted uppercase tracking-wider">
+                        Delivery Area / Zone ({formData.region === "Northern" ? "Tamale & Suburbs" : "Accra & Surrounding Areas"})
+                      </label>
+                      <select
+                        name="deliveryZone"
+                        value={formData.deliveryZone}
+                        onChange={handleInputChange}
+                        className="w-full bg-transparent border-b border-border/60 px-0 py-3 text-[14px] text-[#222222] focus:outline-none focus:border-[#5B7763] transition-colors appearance-none cursor-pointer"
+                        required
+                      >
+                        <option value="" disabled>Select Delivery Area</option>
+                        {availableZones.map((zone) => (
+                          <option key={zone.id} value={zone.id}>
+                            {zone.label} — GH₵{zone.fee}{zone.note ? ` (${zone.note})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : formData.region ? (
+                    <div className="bg-[#FAFAFA] border border-border/50 px-4 py-3 text-[12px] text-text-muted">
+                      Regional delivery fee for <span className="font-semibold text-[#222222]">{formData.region}</span>: <span className="font-semibold text-[#222222]">GH₵{delivery}</span>
+                    </div>
+                  ) : null}
+
+                  <div className="bg-[#FAFAFA] border border-border/40 p-4 space-y-2">
+                    <p className="text-[11px] font-bold text-[#222222] uppercase tracking-wider">
+                      Delivery Rules &amp; Conditions
+                    </p>
+                    <ul className="list-disc pl-4 space-y-1 text-[12px] text-text-muted leading-relaxed">
+                      {DELIVERY_RULES.map((rule, idx) => (
+                        <li key={idx}>{rule}</li>
+                      ))}
+                    </ul>
+                  </div>
+
                   <div className="pt-8">
                     <button
                       type="submit"
@@ -430,8 +500,12 @@ export default function CheckoutPage() {
                   <span className="font-medium text-[#222222]">₵{subtotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[13px]">
-                  <span className="text-text-muted">Estimated Delivery</span>
-                  <span className="font-medium text-[#222222]">{delivery === 0 ? "Free" : `GH₵${delivery.toLocaleString()}`}</span>
+                  <span className="text-text-muted">
+                    Delivery{zoneLabel ? ` (${zoneLabel})` : ""}
+                  </span>
+                  <span className="font-medium text-[#222222]">
+                    {cart.length === 0 ? "Free" : !formData.region ? "Select region" : `GH₵${delivery.toLocaleString()}`}
+                  </span>
                 </div>
               </div>
 

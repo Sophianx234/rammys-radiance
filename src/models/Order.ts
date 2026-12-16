@@ -35,9 +35,11 @@ export interface IOrder extends Document {
     address: string;   // street
     city: string;
     region: string;    // Shadcn select
+    zone?: string;
     lat?: number;
     lng?: number;
   };
+  deliveryFee?: number;
 
   orderStatus: OrderStatus;
 
@@ -84,9 +86,11 @@ const orderSchema = new Schema<IOrder>(
       address: { type: String, required: true }, // street
       city: { type: String, required: true },
       region: { type: String, required: true },
+      zone: { type: String },
       lat: { type: Number },
       lng: { type: Number },
     },
+    deliveryFee: { type: Number, default: 0 },
 
     orderStatus: {
       type: String,
