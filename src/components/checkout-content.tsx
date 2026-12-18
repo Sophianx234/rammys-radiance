@@ -154,6 +154,10 @@ export default function CheckoutPage() {
 
   const handledeliverySubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (cart.length === 0) {
+      setError("Your cart is empty. Please add items before checking out.");
+      return;
+    }
     const zoneRequired = availableZones.length > 0 && !formData.deliveryZone;
     if (formData.fullName && formData.email && formData.phone && formData.address && formData.city && formData.region && !zoneRequired) {
       setCurrentStep("payment");
@@ -222,6 +226,10 @@ export default function CheckoutPage() {
 
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cart.length === 0 || finalTotal <= 0) {
+      setError("Your cart is empty. Cannot process payment.");
+      return;
+    }
     setIsProcessing(true);
     setError("");
 
@@ -240,6 +248,23 @@ export default function CheckoutPage() {
         
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
+          {cart.length === 0 ? (
+            <div className="lg:col-span-12 bg-white border border-border/40 p-12 text-center space-y-4">
+              <h2 className="text-[14px] font-bold text-[#222222] uppercase tracking-[0.15em]">
+                Your Bag is Empty
+              </h2>
+              <p className="text-[13px] text-text-muted">
+                Please add products to your bag before proceeding to checkout.
+              </p>
+              <Link
+                href="/shop"
+                className="inline-block bg-black text-white text-[12px] font-bold uppercase tracking-[0.2em] px-8 py-4 hover:bg-[#5B7763] transition-colors"
+              >
+                Continue Shopping
+              </Link>
+            </div>
+          ) : (
+          <>
           <div className="lg:col-span-8">
             {currentStep === "delivery" && (
               <div className="bg-white border border-border/40 p-8 lg:p-12 shadow-[0_4px_20px_-10px_rgba(0,0,0,0.02)]">
@@ -523,6 +548,8 @@ export default function CheckoutPage() {
               </Link>
             </div>
           </div>
+          </>
+          )}
         </div>
       </div>
     </main>

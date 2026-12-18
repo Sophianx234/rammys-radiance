@@ -12,6 +12,20 @@ import { sendMail } from "@/lib/mail";
 import { getTokenFromRequest, requireAuth } from "@/lib/jwtConfig";
 import { escapeRegExp } from "@/lib/utils";
 import { calculateDeliveryFee } from "@/lib/deliveryPricing";
+import mongoose from "mongoose";
+import { z } from "zod";
+
+const orderFormSchema = z.object({
+  fullName: z.string().min(2, "Full name is required").max(100),
+  email: z.string().email("Valid email is required"),
+  phone: z.string().min(7, "Phone number is required").max(30),
+  address: z.string().min(3, "Delivery address is required").max(300),
+  city: z.string().min(2, "City is required").max(100),
+  region: z.string().min(2, "Region is required").max(100),
+  deliveryZone: z.string().optional(),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
+});
 
 export async function POST(req: NextRequest) {
   try {
@@ -31,6 +45,28 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(data.cart) || data.cart.length === 0) {
       return NextResponse.json({ success: false, error: "Cart cannot be empty." }, { status: 400 });
     }
+
+    const parsedForm = orderFormSchema.safeParse(data.formData);
+    if (!parsedForm.success) {
+      return NextResponse.json(
+        { success: false, error: parsedForm.error.errors[0].message },
+        { status: 400 }
+      );
+    }
+
+    // Deduplicate cart items by product ID to prevent split-quantity bypasses
+    const cartMap = new Map<string, number>();
+    for (const item of data.cart) {
+      if (!item?._id || !mongoose.Types.ObjectId.isValid(item._id)) {
+        return NextResponse.json({ success: false, error: "Invalid product ID in cart." }, { status: 400 });
+      }
+      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) {
+        return NextResponse.json({ success: false, error: "Invalid item quantity." }, { status: 400 });
+      }
+      const idStr = item._id.toString();
+      cartMap.set(idStr, (cartMap.get(idStr) || 0) + item.quantity);
+    }
+    const normalizedCart = Array.from(cartMap.entries()).map(([_id, quantity]) => ({ _id, quantity }));
 
     // 1. Verify Payment with Paystack
     const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY;
@@ -53,14 +89,7 @@ export async function POST(req: NextRequest) {
     const orderItems = [];
 
     // Validate stock and calculate total BEFORE creating the order
-    for (const item of data.cart) {
-      if (!Number.isInteger(item.quantity) || item.quantity < 1) {
-        return NextResponse.json(
-          { success: false, error: "Invalid item quantity." },
-          { status: 400 }
-        );
-      }
-
+    for (const item of normalizedCart) {
       const product = await Product.findById(item._id);
 
       if (!product) {
@@ -106,14 +135,29 @@ export async function POST(req: NextRequest) {
        );
     }
 
-    // 4. Deduct stock
-    for (const item of data.cart) {
-      const updatedProd = await Product.findByIdAndUpdate(
-        item._id,
+    // 4. Atomic stock deduction with rollback on race condition
+    const deductedItems: { _id: string; quantity: number }[] = [];
+    for (const item of normalizedCart) {
+      const updatedProd = await Product.findOneAndUpdate(
+        { _id: item._id, stock: { $gte: item.quantity } },
         { $inc: { stock: -item.quantity } },
         { new: true }
       );
-      if (updatedProd && updatedProd.stock <= 0) {
+      if (!updatedProd) {
+        // Roll back previously deducted items in this request
+        for (const prev of deductedItems) {
+          await Product.findByIdAndUpdate(prev._id, {
+            $inc: { stock: prev.quantity },
+            $set: { inStock: true },
+          });
+        }
+        return NextResponse.json(
+          { success: false, error: "One or more items went out of stock during checkout." },
+          { status: 409 }
+        );
+      }
+      deductedItems.push(item);
+      if (updatedProd.stock <= 0) {
         await Product.findByIdAndUpdate(item._id, { $set: { inStock: false } });
       }
     }

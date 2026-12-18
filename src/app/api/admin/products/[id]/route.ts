@@ -7,6 +7,9 @@ import { Category } from "@/models/Category";
 import { uploadBufferToCloudinary, deleteFolderFromCloudinary, deleteFromCloudinary } from "@/lib/cloudinary";
 
 import { logActivity } from "@/lib/logger";
+import { requireAuth } from "@/lib/jwtConfig";
+import DOMPurify from "isomorphic-dompurify";
+import mongoose from "mongoose";
 import crypto from "crypto";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -40,9 +43,15 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth(req, ["admin"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+    }
 
     const product = await Product.findById(id);
     if (product) {
@@ -74,10 +83,16 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth(req, ["admin", "manager"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+    }
     const formData = await req.formData();
 
     const product = await Product.findById(id);
@@ -86,26 +101,26 @@ export async function PUT(
     }
 
     // ---------- BASIC FIELDS ----------
-    const name = formData.get("name") as string;
-    const description = formData.get("description") as string;
+    const name = DOMPurify.sanitize((formData.get("name") as string) || "");
+    const description = DOMPurify.sanitize((formData.get("description") as string) || "");
     const price = Number(formData.get("price"));
     const stock = Number(formData.get("stock"));
-    const category = formData.get("category") as string;
+    const category = DOMPurify.sanitize((formData.get("category") as string) || "");
     const isFeatured = formData.get("isFeatured") === "true";
-    const slug = formData.get("slug") as string;
+    const slug = DOMPurify.sanitize((formData.get("slug") as string) || "");
     const discountPrice = formData.has("discountPrice") ? Number(formData.get("discountPrice")) : undefined;
-    const discountBadge = formData.get("discountBadge") as string;
-    const badgeColor = formData.get("badgeColor") as string;
+    const discountBadge = DOMPurify.sanitize((formData.get("discountBadge") as string) || "");
+    const badgeColor = DOMPurify.sanitize((formData.get("badgeColor") as string) || "");
 
-    if (!name || !description || !price || !category) {
+    if (!name || !description || !Number.isFinite(price) || price < 0 || !Number.isFinite(stock) || stock < 0 || !category) {
       return NextResponse.json(
-        { error: "Missing required fields" },
+        { error: "Missing or invalid required fields" },
         { status: 400 }
       );
     }
 
     // ---------- FEATURES ----------
-    const features = formData.getAll("features[]") as string[];
+    const features = (formData.getAll("features[]") as string[]).map((f) => DOMPurify.sanitize(f));
 
     // ---------- VARIANTS ----------
     const variants: { name: string; options: string[] }[] = [];

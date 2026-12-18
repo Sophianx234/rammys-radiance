@@ -8,6 +8,9 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import mongoose from "mongoose";
 import { sendMail } from "@/lib/mail";
 import { reviewThankYouEmail } from "@/lib/email-templates";
+import { requireAuth } from "@/lib/jwtConfig";
+import { reviewSchema } from "@/lib/validations";
+import DOMPurify from "isomorphic-dompurify";
 
 
 
@@ -43,33 +46,34 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ productId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
 
-    // ✅ Authenticate user
-    const token = req.cookies.get("token")?.value;
-    if (!token) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const userId = auth.user.userId;
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!);
-    const userId = (decoded as any).userId;
-
-    // ✅ Extract review data
-    const { rating, comment } = await req.json();
-
-    if (!rating || rating < 1 || rating > 5) {
+    const body = await req.json();
+    const validated = reviewSchema.safeParse(body);
+    if (!validated.success) {
       return NextResponse.json(
-        { error: "Rating must be between 1 and 5" },
+        { error: validated.error.errors[0].message },
         { status: 400 }
       );
     }
+
+    const rating = validated.data.rating;
+    const comment = DOMPurify.sanitize(validated.data.comment);
 
     // ✅ Check if user has already reviewed in the past year
     const oneYearAgo = new Date();
     oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
 
     const { productId } = await params;
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+    }
 
     const existingReview = await Review.findOne({
       user: userId,

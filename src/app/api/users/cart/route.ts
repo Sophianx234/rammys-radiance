@@ -1,28 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
-import jwt from "jsonwebtoken";
-import { DecodedToken } from "@/lib/jwtConfig";
+import { Product } from "@/models/Product";
+import { requireAuth } from "@/lib/jwtConfig";
+import mongoose from "mongoose";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.error) return auth.error;
+
     await connectToDatabase();
 
     const body = await req.json();
-
-    const token = req.cookies.get("token")?.value;
-    // Get JWT from cookies
-    if (!token)
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-
-    // Directly verify JWT
-    let decoded;
-    try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET!);
-    } catch (err) {
-      return NextResponse.json({ message: "Invalid token" }, { status: 401 });
-    }
-    const user = await User.findById((decoded as DecodedToken).userId);
+    const user = await User.findById(auth.user.userId);
     if (!user)
       return NextResponse.json({ message: "User not found" }, { status: 404 });
 
@@ -30,27 +21,36 @@ export async function POST(req: NextRequest) {
       user.cart = [];
     }
 
-    if (Array.isArray(body)) {
-      for (const item of body) {
-        const cartItem = user.cart.find(
-          (c) => c.product.toString() === item.productId
-        );
-        if (cartItem) {
-          cartItem.quantity = item.quantity;
-        } else {
-          user.cart.push({ product: item.productId, quantity: item.quantity });
-        }
-      }
-    } else {
-      const { productId, quantity } = body;
-      const cartItem = user.cart.find(
-        (item) => item.product.toString() === productId
-      );
+    const itemsToProcess = Array.isArray(body) ? body : [body];
+    for (const item of itemsToProcess) {
+      const productId = item?.productId;
+      const quantity = item?.quantity;
 
+      if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+        return NextResponse.json({ message: "Invalid product ID" }, { status: 400 });
+      }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+        return NextResponse.json({ message: "Invalid quantity" }, { status: 400 });
+      }
+
+      const product = await Product.findById(productId).select("stock inStock").lean();
+      if (!product) {
+        return NextResponse.json({ message: "Product not found" }, { status: 404 });
+      }
+      if (!product.inStock || product.stock < quantity) {
+        return NextResponse.json(
+          { message: `Only ${product.stock} unit(s) available in stock` },
+          { status: 400 }
+        );
+      }
+
+      const cartItem = user.cart.find(
+        (c) => c.product.toString() === productId.toString()
+      );
       if (cartItem) {
         cartItem.quantity = quantity;
       } else {
-        user.cart.push({ product: productId, quantity });
+        user.cart.push({ product: new mongoose.Types.ObjectId(productId) as any, quantity });
       }
     }
 

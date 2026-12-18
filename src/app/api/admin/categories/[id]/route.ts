@@ -4,12 +4,20 @@ import { connectToDatabase } from "@/lib/connectDB";
 import { Category } from "@/models/Category";
 import { uploadBufferToCloudinary } from "@/lib/cloudinary";
 import { logActivity } from "@/lib/logger";
+import { requireAuth } from "@/lib/jwtConfig";
+import mongoose from "mongoose";
 
 export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, ["admin"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
     const params = await props.params;
     const { id } = params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid category ID" }, { status: 400 });
+    }
 
     const category = await Category.findById(id);
     if (!category) return NextResponse.json({ error: "Category not found" }, { status: 404 });
@@ -32,10 +40,16 @@ export async function DELETE(req: NextRequest, props: { params: Promise<{ id: st
 }
 
 export async function PUT(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, ["admin", "manager"]);
+  if (auth.error) return auth.error;
+
   try {
     await connectToDatabase();
     const params = await props.params;
     const { id } = params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid category ID" }, { status: 400 });
+    }
 
     const category = await Category.findById(id);
     if (!category) return NextResponse.json({ error: "Category not found" }, { status: 404 });

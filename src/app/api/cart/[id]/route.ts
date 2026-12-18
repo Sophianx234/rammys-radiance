@@ -1,22 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/connectDB";
 import { User } from "@/models/User";
-import jwt from "jsonwebtoken";
+import { requireAuth } from "@/lib/jwtConfig";
+import mongoose from "mongoose";
 
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   await connectToDatabase();
 
-  const token = req.cookies.get("token")?.value;
-  if (!token)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!);
-    const userId = (decoded as any).userId;
+    const userId = auth.user.userId;
     const { id: productId } = await params;
+
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+    }
 
     // Remove product from user's cart
     const updatedUser = await User.findByIdAndUpdate(

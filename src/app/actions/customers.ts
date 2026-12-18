@@ -5,10 +5,19 @@ import { Order } from "@/models/Order";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireDispatchOrHigher } from "./auth";
 import { logActivity } from "@/lib/logger";
+import mongoose from "mongoose";
+
+const ALLOWED_ROLES = ["admin", "manager", "dispatch", "dispatcher", "user", "customer"];
 
 export async function updateCustomerRoleAction(userId: string, newRole: string) {
   try {
     await requireAdmin();
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return { success: false, error: "Invalid user ID." };
+    }
+    if (!ALLOWED_ROLES.includes(newRole)) {
+      return { success: false, error: "Invalid role specified." };
+    }
     await connectToDatabase();
     await User.findByIdAndUpdate(userId, { role: newRole });
     await logActivity("UPDATE_ROLE", `Updated role of user ${userId} to ${newRole}`, userId);
@@ -73,6 +82,12 @@ export async function fetchCustomerOrdersAction(userId: string) {
 export async function adminChangePasswordAction(userId: string, newPassword: string) {
   try {
     await requireAdmin();
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return { success: false, error: "Invalid user ID." };
+    }
+    if (!newPassword || newPassword.length < 8) {
+      return { success: false, error: "Password must be at least 8 characters." };
+    }
     await connectToDatabase();
     const { encryptPassword } = await import("@/lib/bcrypt");
     const hashedPassword = await encryptPassword(newPassword);
