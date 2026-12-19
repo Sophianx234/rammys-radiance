@@ -172,7 +172,8 @@ function LoginContent() {
           useDashStore.getState().loadCart(userData.user.cart);
         }
 
-        if (redirect) {
+        const isSafeRedirect = redirect.startsWith("/") && !redirect.startsWith("//");
+        if (isSafeRedirect) {
           const redirectUrl = cartParam
             ? `${redirect}?cart=${encodeURIComponent(cartParam)}`
             : redirect;

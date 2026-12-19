@@ -3,6 +3,8 @@ import { connectToDatabase } from "@/lib/connectDB";
 import { Order } from "@/models/Order";
 import { Product } from "@/models/Product";
 import { User } from "@/models/User";
+import { escapeRegExp } from "@/lib/utils";
+import mongoose from "mongoose";
 
 export const getDashboardStats = cache(async () => {
   await connectToDatabase();
@@ -55,10 +57,14 @@ export const getRecentOrders = cache(async (status: string, search: string) => {
   const query: any = {};
   if (status && status !== "all") query.orderStatus = status;
   if (search) {
-    query.$or = [
-      { _id: { $regex: search, $options: "i" } },
-      { "customer.email": { $regex: search, $options: "i" } },
+    const safeSearch = escapeRegExp(search);
+    const orConditions: any[] = [
+      { "customer.email": { $regex: safeSearch, $options: "i" } },
     ];
+    if (mongoose.Types.ObjectId.isValid(search)) {
+      orConditions.push({ _id: search });
+    }
+    query.$or = orConditions;
   }
 
   const orders = await Order.find(query).sort({ createdAt: -1 }).limit(20).populate("user", "name email profile");
@@ -136,9 +142,10 @@ export const getAllOrders = cache(async (params: { page: number, limit: number, 
   const query: any = {};
   
   if (params.search) {
+    const safeSearch = escapeRegExp(params.search);
     query.$or = [
-      { paymentReference: { $regex: params.search, $options: "i" } },
-      { "customer.phone": { $regex: params.search, $options: "i" } },
+      { paymentReference: { $regex: safeSearch, $options: "i" } },
+      { "customer.phone": { $regex: safeSearch, $options: "i" } },
     ];
   }
   
@@ -188,9 +195,10 @@ export const getAllCustomers = cache(async (search?: string, role?: string) => {
   
   const query: any = {};
   if (search) {
+    const safeSearch = escapeRegExp(search);
     query.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { email: { $regex: search, $options: "i" } },
+      { name: { $regex: safeSearch, $options: "i" } },
+      { email: { $regex: safeSearch, $options: "i" } },
     ];
   }
   if (role && role !== "all") {
@@ -231,11 +239,11 @@ export const getAllAuditLogs = cache(async ({
   const query: any = {};
   
   if (actionTypes.length > 0 && !actionTypes.includes("all")) {
-    query.action = { $in: actionTypes.map((type: string) => new RegExp(type, 'i')) };
+    query.action = { $in: actionTypes.map((type: string) => new RegExp(escapeRegExp(type), 'i')) };
   }
 
   if (search) {
-    query.details = { $regex: search, $options: "i" };
+    query.details = { $regex: escapeRegExp(search), $options: "i" };
   }
 
   const logs = await ActivityLog.find(query)

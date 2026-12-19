@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/connectDB";
+import { escapeRegExp } from "@/lib/utils";
 import { Category } from "@/models/Category";
 import { Product } from "@/models/Product";
 import { cache } from "react";
@@ -59,9 +60,10 @@ export const getProducts = cache(async (options: GetProductsOptions = {}) => {
 
   // Search filter
   if (search) {
+    const safeSearch = escapeRegExp(search);
     filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { description: { $regex: search, $options: "i" } },
+      { name: { $regex: safeSearch, $options: "i" } },
+      { description: { $regex: safeSearch, $options: "i" } },
     ];
   }
 
